@@ -20,7 +20,15 @@ the cherry-picks and added #39446 (no wheel color when disengaged, MADS cyan kep
 (`a27877ef4f`, synthetic `436e218c21`) was merged the same day: Smoked Cheddar small model (#39443, compiled pkl from
 the build), speed dial revert (#39449: openpilot long shows distance bars, the dial only for stock ACC; LAT_ONLY dims
 both as while disengaged). Then master's #39459-#39462 were cherry-picked up to `e5f93ab0aa`. Since #39460 each widget
-has its own `StatusFade` (`self._status`), no module-level `status_fade`. Upstream comes in
+has its own `StatusFade` (`self._status`), no module-level `status_fade`. On 2026-12-02 the build of 4772a40c90
+(`96e3564248`, synthetic `fb3fd9139b`, merge `631aab2ec8`) was merged: Fairy Tale recompiled for tinygrad `9ae5c0bd`
+(#39484), Crumbly Cheddar small model (#39451), #39445 (the long MPC uses the model's predicted lead accel, anchored on
+the radar lead, falling back to radar-only when it needs 2.5-3.5 m/s^2), #39528 (path during disengaged reverted).
+The fork took upstream's per-personality AccelBoost (#39248: standard +0.15 and 10% of the model's positive accel,
+aggressive +0.3 and 20%, gated on the plan running ahead, none in curves) and dropped its own gas override boost;
+`longitudinalPlan.accelBoost` logs what the boost added. Offline planner A/B on routes 15e-178
+(`op-mads-logs/planner_4772_ab.txt`): no FCW in any variant; #39445 brakes 0.2+ m/s^2 less in 26 events, all stops
+behind a queue or a braking lead, ending 1-3 m closer open loop. Upstream comes in
 as release builds (vendored submodules, prebuilt binaries), which share no history with master: the fork started from
 the v0.11.2 build `4800490a7`; `a6f7f353b3` (75b2ccca60), `f5715f8e81` (2ab952d5eb), `c31101b6bb` (89e7e0a4c4),
 `0f55acae28` (77536e6e1f), `208dce93a0` (ff300ecf78) and `07858d98d4` (d8c58a323f) are
@@ -87,8 +95,8 @@ Most features are ported from sunnypilot (MIT; keep a local checkout to compare 
 | Always offroad (`OffroadMode`) | `system/hardware/hardwared.py`, `selfdrive/ui/lib/always_offroad.py`, mici settings |
 | Low-speed turn desire (`LaneTurnDesire`, default off) | `selfdrive/controls/lib/lane_turn.py`, `desire_helper.py`, `modeld.py` |
 | Low-speed lateral deadband (no wheel turn before a stop) and swing shaping (7-22 km/h) | `selfdrive/controls/lib/low_speed_lat.py`, `modeld.py` |
-| Toyota resume race fix (RES while braking latched a cruise fault) | safety `opendbc_repo/opendbc/safety/modes/toyota.h`; firmware `panda/board/obj` |
-| Gas override boost (upstream removed it in #39306; kept, starting from #39440's personality table) | `selfdrive/controls/lib/accel_boost.py`, `longitudinal_planner.py` |
+| Toyota resume race fix (RES while braking latched a cruise fault; grants through `enter_controls()`) | safety `opendbc_repo/opendbc/safety/modes/toyota.h`; firmware `panda/board/obj` |
+| `longitudinalPlan.accelBoost` logs what upstream's AccelBoost added (the fork's gas override boost was dropped 2026-12-02) | `longitudinal_planner.py` |
 | MADS process replay | `selfdrive/test/process_replay/mads_replay.py` |
 | Dev tools | `openpilot/tools/op_mads/` (deploy, tests, drive report, problem map, frames, route pull) |
 
@@ -123,7 +131,9 @@ ON THE DEVICE when their inputs change:
   `safety_setup` macros) and compares them (`FAULT_SAFETY_REDUNDANCY`, bit 30, logged only for now); both copies sit in
   the 2 KB MPU region. Every piece of safety state, the fork's included, must be a `SafetyState` field: a global is
   updated by both copies in turn (a global `toyota_engage_pending` made copy A miss the resume grant), and
-  `test_globals.py` fails on any writable global. Set state from outside the hooks for both copies (`safety_heartbeat`,
+  `test_globals.py` fails on any writable global. Since 4772a40c90 only `enter_controls()` / `exit_controls()` in
+  safety.h may write `controls_allowed` (`test_globals.py` counts the writes), and a failing RX msg must change nothing
+  but the permissions and the RX status (`_rx_invalid` in common.py), so `mads_rx_update()` runs only on valid msgs. Set state from outside the hooks for both copies (`safety_heartbeat`,
   `safety_heartbeat_mads`, `SAFETY_SET` in libsafety) and inside `mpu_safety_open()`/`mpu_safety_close()` on the panda
   (a stray write latches a permanent `FAULT_MPU` and forces SILENT). `SafetyTestBase.tearDown` asserts the copies are
   equal after every test. Firmware: `scons panda/board/obj/panda_h7.bin.signed` (and `bootstub.panda_h7.bin`) in the
@@ -148,7 +158,11 @@ openpilot/tools/op_mads/run_tests.sh   # sync, rebuild libparams_c.dylib if need
   msgq and raylib are nanobind modules: a new copy needs `uv sync --frozen --extra testing --extra tools` and
   `scons msgq_repo/msgq openpilot/common/libparams_c.dylib` (PyAV for frames.py is no longer in the lock file) and is synced by `../op-mads-sync.sh` (`OP_MADS_SYNC`), which copies the files changed since
   `577b3b55f`. A file reverted back to that base stays stale in the copy; check with `cmp`. The sync skips a Linux (ELF)
-  binary from the release tree where the copy has a macOS native.
+  binary from the release tree where the copy has a macOS native, but copies one where the copy has none: since #39502
+  the long MPC's `acados_ocp_solver_pyx.so` sits next to `long_mpc.py`, so after a merge that changes it move the ELF
+  aside and build `scons <...>/longitudinal_mpc_lib/acados_ocp_solver_pyx.so` in the copy. `uv sync --frozen` removes
+  PyAV again: reinstall it for frames.py. `test_athenad` errors on macOS since #39500 (local functions do not pickle under
+  spawn); athenad is pure upstream.
 - A copied test copy keeps the old copy's absolute paths in `.venv` (editable `.pth` finders, script shebangs), so
   `import opendbc` or `tinygrad` silently resolves to the old copy: rewrite them (`grep -rlI` in `.venv/bin` and
   `.venv/lib`) after copying.
@@ -195,7 +209,8 @@ openpilot/tools/op_mads/run_tests.sh   # sync, rebuild libparams_c.dylib if need
   again if git reports that git-lfs is missing.
 - op flashes the chestnut firmware only while offroad; after switching branches the chestnut may need a manual flash.
 - On this branch the big driving model is commaai Fairy Tale (`af90646a4a`, checkpoint
-  `f22e06e5/56320/3f1a78e6`, LFS oid `e62c2ae9`, same tinygrad `ec91b74`); offline (`op-mads-logs/fairytale_ab.txt`,
+  `f22e06e5/56320/3f1a78e6`, LFS oid `8891809d` for tinygrad `9ae5c0bd` since the 4772a40c90 merge, `e62c2ae9` for
+  `ec91b74` before; the METAL builds in `op-mads-models/` still use `ec91b74`); offline (`op-mads-logs/fairytale_ab.txt`,
   UPDATE section) it accelerates the most of 11 models (free road +0.07, launches +1.41), brakes later and harder for
   leads and red lights, holds the most outward curve line, turns right 0.81x MD v3, and has little stop steering bias.
   On `op-chestnut-mads-ncdff300` the big driving model is commaai Light-speed 2 (`b92fc48286`, checkpoint
