@@ -104,6 +104,7 @@ class SelfdriveD:
     self.is_metric = self.params.get_bool("IsMetric")
     self.is_ldw_enabled = self.params.get_bool("IsLdwEnabled")
     self.disengage_on_accelerator = self.params.get_bool("DisengageOnAccelerator")
+    self.chestnut_params = self._read_chestnut_params()
     openpilot_enabled = self.params.get_bool("OpenpilotEnabledToggle")
 
     car_recognized = self.CP.brand != 'mock'
@@ -164,8 +165,7 @@ class SelfdriveD:
       self.events.add(EventName.joystickDebug)
       self.startup_event = None
 
-    loading = self.params.get_bool("ChestnutLoading")
-    big_active = self.params.get("ChestnutActive")  # modeld sets it before it clears ChestnutLoading
+    loading, big_active = self.chestnut_params
     if self.big_model_loading and not loading:
       self.big_model_ready_t = time.monotonic()
       if big_active:
@@ -607,8 +607,16 @@ class SelfdriveD:
 
     self.CS_prev = CS
 
+  def _read_chestnut_params(self) -> tuple[bool, bool | None]:
+    # modeld sets ChestnutActive before it clears ChestnutLoading: reading loading first means a cleared flag comes with
+    # the final ChestnutActive, so its falling edge can raise bigModelReady
+    loading = self.params.get_bool("ChestnutLoading")
+    return loading, self.params.get("ChestnutActive")
+
+  # file reads can block for 100+ ms when the disk is busy, so keep them off the 100 Hz loop
   def params_thread(self, evt):
     while not evt.is_set():
+      self.chestnut_params = self._read_chestnut_params()  # one assignment: the 100 Hz loop sees both or neither
       self.is_metric = self.params.get_bool("IsMetric")
       self.is_ldw_enabled = self.params.get_bool("IsLdwEnabled")
       self.disengage_on_accelerator = self.params.get_bool("DisengageOnAccelerator")
