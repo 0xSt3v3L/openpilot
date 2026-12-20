@@ -28,10 +28,18 @@ The fork took upstream's per-personality AccelBoost (#39248: standard +0.15 and 
 aggressive +0.3 and 20%, gated on the plan running ahead, none in curves) and dropped its own gas override boost;
 `longitudinalPlan.accelBoost` logs what the boost added. Offline planner A/B on routes 15e-178
 (`op-mads-logs/planner_4772_ab.txt`): no FCW in any variant; #39445 brakes 0.2+ m/s^2 less in 26 events, all stops
-behind a queue or a braking lead, ending 1-3 m closer open loop. Upstream comes in
+behind a queue or a braking lead, ending 1-3 m closer open loop. On 2026-12-20 branch `op-chestnut-mads-ncd1b90e8`
+merged the openpilot v1.0.1 build of master `1b90e80677` (`e0b3a60476`, synthetic `347712590b`, merge `d724135c7e`):
+AGNOS 20.8, Impala big model (#39613), always-on sleep detection with a `sleepWarning` event at @106 (took
+`forkReserved106`) and a lockout until restart after 15 sleep alerts (#39517, #39584; it also runs while MADS steers
+alone), the long MPC radar fallback rewrite (#39542, #39558), cruise accel from the predicted speed (#39589), -1.2 m/s^2
+force decel for an unresponsive driver (#39574), lane changes count only wheel presses after engaging (#39549),
+locationd tolerates 0.5 s of bad inputs (#39601), the modeld recurrent state swap (#39534; pkl independent). No panda,
+opendbc or tinygrad change. Branch `op-chestnut-mads-ncd1b90e8-ft` is the same with the Fairy Tale pkl. Upstream comes in
 as release builds (vendored submodules, prebuilt binaries), which share no history with master: the fork started from
 the v0.11.2 build `4800490a7`; `a6f7f353b3` (75b2ccca60), `f5715f8e81` (2ab952d5eb), `c31101b6bb` (89e7e0a4c4),
-`0f55acae28` (77536e6e1f), `208dce93a0` (ff300ecf78) and `07858d98d4` (d8c58a323f) are
+`0f55acae28` (77536e6e1f), `208dce93a0` (ff300ecf78), `07858d98d4` (d8c58a323f), `fb3fd9139b` (4772a40c90) and
+`347712590b` (1b90e80677) are
 release build trees each committed with the previous upstream build as its parent (`git commit-tree
 origin/nightly-chestnut-dev^{tree} -p <last upstream commit>`), then merged. Do the same for the next upstream: conflicts in the fork's own binaries (libparams_c.so,
 pandad, loggerd, cereal/gen, panda_h7) keep ours and get rebuilt; every other prebuilt binary comes from the build.
@@ -149,8 +157,8 @@ The worktree has no Python env. Tests run in a macOS test copy with a uv venv an
 openpilot/tools/op_mads/run_tests.sh   # sync, rebuild libparams_c.dylib if needed, fork tests + core suites, ruff
 ```
 
-- The copy lives next to the worktree (`../op-mads-test-ncdff300`, override with `OP_MADS_TEST`;
-  `../op-mads-test-ncd77536`, `../op-mads-test-ls2`,
+- The copy lives next to the worktree (`../op-mads-test-ncd1b90e8`, override with `OP_MADS_TEST`;
+  `../op-mads-test-ncdff300`, `../op-mads-test-ncd77536`, `../op-mads-test-ls2`,
   `../op-mads-test-up1019` and `../op-mads-test-v0113` are the copies of the previous upstreams, `../op-mads-test` the
   v0.11.2 one). A copy made from the previous one needs the files upstream deleted moved out (the sync only copies).
   `test_loggerd` fails in every copy (the committed `loggerd` is the device's ELF); it only runs while a merge is
@@ -162,7 +170,8 @@ openpilot/tools/op_mads/run_tests.sh   # sync, rebuild libparams_c.dylib if need
   the long MPC's `acados_ocp_solver_pyx.so` sits next to `long_mpc.py`, so after a merge that changes it move the ELF
   aside and build `scons <...>/longitudinal_mpc_lib/acados_ocp_solver_pyx.so` in the copy. `uv sync --frozen` removes
   PyAV again: reinstall it for frames.py. `test_athenad` errors on macOS since #39500 (local functions do not pickle under
-  spawn); athenad is pure upstream.
+  spawn); athenad is pure upstream. `test_locationd_scenarios` errors on macOS since #39600: `ManagerProcess.signal`
+  calls `os.getpgid` on an exited child, which macOS answers with ESRCH (Linux does not); pure upstream.
 - A copied test copy keeps the old copy's absolute paths in `.venv` (editable `.pth` finders, script shebangs), so
   `import opendbc` or `tinygrad` silently resolves to the old copy: rewrite them (`grep -rlI` in `.venv/bin` and
   `.venv/lib`) after copying.
@@ -189,8 +198,8 @@ openpilot/tools/op_mads/run_tests.sh   # sync, rebuild libparams_c.dylib if need
 
 ## The comma four
 
-- Reached through an ssh host alias (the tools default to `comma_4`; `pull_route.sh` takes `OP_MADS_DEVICE`). AGNOS 20.6
-  since 2026-11-15 (this branch; rollback: op-chestnut-mads-ls2 flashes 20.3 back),
+- Reached through an ssh host alias (the tools default to `comma_4`; `pull_route.sh` takes `OP_MADS_DEVICE`). AGNOS 20.8
+  on this branch (20.6 on the ncd77536 and ncdff300 branches, which flash it back; op-chestnut-mads-ls2 flashes 20.3),
   repo at `/data/openpilot` (its `origin` is the fork), `DisableUpdates=1`.
 - Deploy only while offroad (`/data/params/d/IsOnroad` not `1`). Rebooting needs the user's explicit approval.
 - `deploy.py --dry-run` runs the preflight; `deploy.py --reboot --trailer "Co-Authored-By: ..."` deploys and reboots.
@@ -208,7 +217,10 @@ openpilot/tools/op_mads/run_tests.sh   # sync, rebuild libparams_c.dylib if need
   bucket). After the 19.9 -> 20.3 switch, `./lfs.py install` on the device replaced the git-lfs hooks and filter; run it
   again if git reports that git-lfs is missing.
 - op flashes the chestnut firmware only while offroad; after switching branches the chestnut may need a manual flash.
-- On this branch the big driving model is commaai Fairy Tale (`af90646a4a`, checkpoint
+- On `op-chestnut-mads-ncd1b90e8` the big driving model is commaai Impala (#39613, `7b463c9ba4`, LFS oid `43c97fab`,
+  tinygrad `9ae5c0bd`); offline (2026-12-18) it launches weakest, stops hardest, turns strongest, has the lowest stop
+  steering bias and the jerkiest requests. `op-chestnut-mads-ncd1b90e8-ft` keeps Fairy Tale (oid `8891809d`).
+- On `op-chestnut-mads-ncdff300-ft` the big driving model is commaai Fairy Tale (`af90646a4a`, checkpoint
   `f22e06e5/56320/3f1a78e6`, LFS oid `8891809d` for tinygrad `9ae5c0bd` since the 4772a40c90 merge, `e62c2ae9` for
   `ec91b74` before; the METAL builds in `op-mads-models/` still use `ec91b74`); offline (`op-mads-logs/fairytale_ab.txt`,
   UPDATE section) it accelerates the most of 11 models (free road +0.07, launches +1.41), brakes later and harder for
