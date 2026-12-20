@@ -4,12 +4,12 @@
 set -euo pipefail
 
 WT=$(cd "$(dirname "$0")/../../.." && pwd)
-# the copy for this upstream (AGNOS 20.6 build ff300ecf78); op-mads-test-ncd77536 is the previous one
-export OP_MADS_TEST=${OP_MADS_TEST:-$WT/../op-mads-test-ncdff300}
+# the copy for this upstream (AGNOS 20.8 build 1b90e80677); op-mads-test-ncdff300 is the previous one
+export OP_MADS_TEST=${OP_MADS_TEST:-$WT/../op-mads-test-ncd1b90e8}
 export OP_MADS_WT=$WT  # the sync script copies from this worktree into OP_MADS_TEST
 TEST=$OP_MADS_TEST
 SYNC=${OP_MADS_SYNC:-$WT/../op-mads-sync.sh}
-BASE=208dce93a0  # openpilot v0.11.4 nightly-chestnut-dev build of ff300ecf78, the upstream the fork last merged
+BASE=347712590b  # openpilot v1.0.1 nightly-chestnut-dev build of 1b90e80677, the upstream the fork last merged
 CORE=(
   openpilot.selfdrive.selfdrived.tests.test_state_machine
   openpilot.selfdrive.selfdrived.tests.test_alerts
