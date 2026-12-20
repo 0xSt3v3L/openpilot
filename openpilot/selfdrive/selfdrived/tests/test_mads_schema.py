@@ -37,12 +37,22 @@ class TestMadsSchema(OpenpilotTestCase):
     # the fork events start at @150 so upstream can add events at @106-@149 without moving them
     enumerants = EventName.schema.enumerants
     assert [enumerants[name] for name in FORK_EVENTS] == list(range(150, 150 + len(FORK_EVENTS)))
+    gap = sorted((raw, name) for name, raw in enumerants.items() if 106 <= raw < 150)
+    assert [raw for raw, _ in gap] == list(range(106, 150))
+    # upstream events take the placeholders in order from @106; the rest stay placeholders
+    upstream = [name for _, name in gap if not name.startswith("forkReserved")]
+    assert [name for _, name in gap[:len(upstream)]] == upstream
+    for raw, name in gap[len(upstream):]:
+      assert name == f"forkReserved{raw}"
+      assert raw not in EVENTS, name
     for name, raw in enumerants.items():
-      if 106 <= raw < 150:
-        assert name == f"forkReserved{raw}"
-        assert raw not in EVENTS, name
-      else:
+      if not 106 <= raw < 150:
         assert not name.startswith("forkReserved"), name
+
+  def test_upstream_events_in_placeholder_gap(self):
+    # merged from upstream 1b90e80677 (always-on sleep detection)
+    assert EventName.schema.enumerants["sleepWarning"] == 106
+    assert EventName.sleepWarning in EVENTS
 
   def test_events_helpers(self):
     events = Events()

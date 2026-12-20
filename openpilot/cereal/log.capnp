@@ -102,6 +102,7 @@ struct OnroadEvent @0xc4fa6047f024e718 {
     startupMaster @64;
     startupCruiseCanceled @105;
     fcw @65;
+    sleepWarning @106;
     steerSaturated @66;
     belowEngageSpeed @67;
     noGps @68;
@@ -134,7 +135,6 @@ struct OnroadEvent @0xc4fa6047f024e718 {
     # fork (op-chestnut-mads) events start at @150; @106-@149 are kept free for upstream events.
     # Ordinals cannot skip, so the gap holds placeholders: give each new upstream event the next one.
     # Logs from builds before the 89e7e0a4c4 merge have the fork events at @105-@124 (tools/op_mads/legacy_events.py).
-    forkReserved106 @106;
     forkReserved107 @107;
     forkReserved108 @108;
     forkReserved109 @109;
@@ -2272,7 +2272,9 @@ struct DriverMonitoringState {
   lockout @0 :Bool;
   lockoutCount @15 :Int8;
   lockoutMinutesRemaining @11 :Int8;
+  lockoutUntilRestart @16 :Bool;
   alert3Count @12 :Int8;
+  sleepAlert1Count @17 :Int8;
   noResponseCount @13 :Int8;
   noResponseForceDecel @14 :Bool;
 
@@ -2311,6 +2313,13 @@ struct DriverMonitoringState {
     pose @5 :Pose;
     wheeltouchFallbackPercent @6 :Int8;
     uncertainOffroadAlertPercent @7 :Int8;
+    alwaysOnSleep @8 :AlwaysOnSleep;
+
+    struct AlwaysOnSleep {
+      warning @0 :Bool;
+      validCount @1 :UInt32;
+      cooldownCount @2 :UInt32;
+    }
 
     struct DistractedTypes {
       pose @0: Bool;
